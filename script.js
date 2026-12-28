@@ -4,104 +4,90 @@
 (() => {
 'use strict';
 
-/* ================= CHARACTERS =================
-   The roster lives in the database (game_characters) and is changed in the CHARACTER EDITOR.
-   assets/roster-default.js only seeded it, and is the fallback when there is no server.
-   CAST is the roster in use right now: an online match's frozen copy, or the latest
-   active roster in the menu and in same-screen matches. Characters are always found by id. */
-const DEFAULT_KEYS = Object.fromEntries((window.GW_DEFAULT_ROSTER || []).map(r => [r.id, r.key || []]));
-const DEFAULT_IDS = Object.keys(DEFAULT_KEYS);
-function norm(r) {
-  const c = {...r, traits: r.traits || [], active: r.active !== false};
-  c.job = c.profession; c.from = normCountry(c.country) || c.nationality || ''; c.g = c.gender;
-  c.key = [...new Set([...(DEFAULT_KEYS[c.id] || []), ...c.id.split('-').filter(w => w.length > 2)])];
-  return c;
-}
-const COUNTRY_ALIASES = {'united states':'USA','united states of america':'USA','us':'USA','u.s.':'USA','u.s.a.':'USA','eeuu':'USA','ee.uu.':'USA','estados unidos':'USA','usa':'USA',
-  'united kingdom':'UK','great britain':'UK','britain':'UK','england':'UK','scotland':'UK','wales':'UK','northern ireland':'UK','uk':'UK','reino unido':'UK',
-  'españa':'Spain','espana':'Spain','spain':'Spain','puerto rico':'Puerto Rico'};
-function normCountry(s) { const t = String(s || '').trim(); return COUNTRY_ALIASES[t.toLowerCase()] || t; }
-let ROSTER = (window.GW_DEFAULT_ROSTER || []).map(norm), rosterInfo = {version:0, me:{}, live:false};
-let CAST = [], TOTAL = 0, byId = {}, ideaCache = null;
-function setCast(list) {
-  CAST = list; TOTAL = list.length; ideaCache = null;
-  byId = Object.fromEntries([...ROSTER, ...list].map(c => [c.id, c]));
-}
-const activeRoster = () => ROSTER.filter(c => c.active);
-setCast(activeRoster());
+/* ================= CHARACTERS ================= */
+/* g: gender · job/from: shown on cards · full, prof: shown in the info panel
+   key: words that identify the person in an imported photo's file name
+   tags: extra facts used by the suggested questions
+     film/music = main source of fame, sp = records in Spanish, stage = performs under a stage name,
+     led = has led a country, pro = professional athlete outside football */
+const CAST = [
+  {id:'lamine-yamal',name:'Lamine Yamal',job:'Footballer',from:'Spain',g:'m',born:'2007-07-13',full:'Lamine Yamal Nasraoui Ebana',prof:'Footballer, winger for Barcelona and Spain',key:['yamal','lamine']},
+  {id:'lionel-messi',name:'Lionel Messi',job:'Footballer',from:'Argentina',g:'m',born:'1987-06-24',full:'Lionel Andrés Messi',prof:'Footballer, 2022 World Cup winner with Argentina',key:['messi']},
+  {id:'bad-bunny',name:'Bad Bunny',job:'Singer',from:'Puerto Rico',g:'m',born:'1994-03-10',full:'Benito Antonio Martínez Ocasio',prof:'Singer and rapper',tags:['sp','stage'],key:['bunny','benito']},
+  {id:'rauw-alejandro',name:'Rauw Alejandro',job:'Singer',from:'Puerto Rico',g:'m',born:'1993-01-10',full:'Raúl Alejandro Ocasio Ruiz',prof:'Singer',tags:['sp','stage'],key:['rauw']},
+  {id:'donald-trump',name:'Donald Trump',job:'Politician',from:'USA',g:'m',born:'1946-06-14',full:'Donald John Trump',prof:'Politician and businessman, elected US president in 2016 and 2024',tags:['led'],key:['trump']},
+  {id:'hamzah-el-emad',name:'Hamzah El-Emad',job:'Slushy Noobz',from:'Canada',g:'m',approx:'20s',full:'Hamzah El-Emad',prof:'YouTuber, one half of Slushy Noobz',key:['hamzah','emad']},
+  {id:'martin-andrijasevic',name:'Martin Andrijasevic',job:'Slushy Noobz',from:'Canada',g:'m',approx:'20s',full:'Martin Andrijasevic',prof:'YouTuber, one half of Slushy Noobz',key:['martin','andrijasevic']},
+  {id:'pedro-sanchez',name:'Pedro Sánchez',job:'Politician',from:'Spain',g:'m',born:'1972-02-29',full:'Pedro Sánchez Pérez-Castejón',prof:'Politician, became prime minister of Spain in 2018',tags:['led'],key:['sanchez']},
+  {id:'kylian-mbappe',name:'Kylian Mbappé',job:'Footballer',from:'France',g:'m',born:'1998-12-20',full:'Kylian Mbappé Lottin',prof:'Footballer, 2018 World Cup winner with France',key:['mbapp','kylian']},
+  {id:'rosalia',name:'Rosalía',job:'Singer',from:'Spain',g:'f',born:'1992-09-25',full:'Rosalía Vila Tobella',prof:'Singer and songwriter',tags:['sp'],key:['rosalia']},
+  {id:'olivia-rodrigo',name:'Olivia Rodrigo',job:'Singer',from:'USA',g:'f',born:'2003-02-20',full:'Olivia Isabel Rodrigo',prof:'Singer and songwriter',key:['rodrigo','olivia']},
+  {id:'sydney-sweeney',name:'Sydney Sweeney',job:'Actress',from:'USA',g:'f',born:'1997-09-12',full:'Sydney Bernice Sweeney',prof:'Actress, known for Euphoria',key:['sweeney','sydney']},
+  {id:'taylor-swift',name:'Taylor Swift',job:'Singer',from:'USA',g:'f',born:'1989-12-13',full:'Taylor Alison Swift',prof:'Singer and songwriter',key:['swift','taylor']},
+  {id:'stevie-nicks',name:'Stevie Nicks',job:'Singer',from:'USA',g:'f',born:'1948-05-26',full:'Stephanie Lynn Nicks',prof:'Singer, solo and with Fleetwood Mac',key:['nicks','stevie']},
+  {id:'isabella-i-of-castile',name:'Isabella I of Castile',job:'Queen',from:'Spain',g:'f',life:'1451–1504',full:'Isabel I de Castilla, "la Católica"',prof:'Queen of Castile from 1474 to 1504',tags:['led'],key:['isabella','isabel-la','isabel la','castil','catolica']},
+  {id:'penelope-cruz',name:'Penélope Cruz',job:'Actress',from:'Spain',g:'f',born:'1974-04-28',full:'Penélope Cruz Sánchez',prof:'Actress, Oscar winner for Vicky Cristina Barcelona',key:['penelope','cruz']},
+  {id:'young-miko',name:'Young Miko',job:'Singer',from:'Puerto Rico',g:'f',born:'1998-11-08',full:'María Victoria Ramírez de Arellano Cardona',prof:'Rapper and singer',tags:['sp','stage'],key:['miko']},
+  {id:'charli-xcx',name:'Charli XCX',job:'Singer',from:'UK',g:'f',born:'1992-08-02',full:'Charlotte Emma Aitchison',prof:'Singer and songwriter',tags:['stage'],key:['charli','xcx']},
+  {id:'cristiano-ronaldo',name:'Cristiano Ronaldo',job:'Footballer',from:'Portugal',g:'m',born:'1985-02-05',full:'Cristiano Ronaldo dos Santos Aveiro',prof:'Footballer, Euro 2016 winner with Portugal',key:['ronaldo','cristiano']},
+  {id:'barack-obama',name:'Barack Obama',job:'Politician',from:'USA',g:'m',born:'1961-08-04',full:'Barack Hussein Obama II',prof:'Politician, US president from 2009 to 2017',tags:['led'],key:['obama']},
+  {id:'dwayne-johnson',name:'Dwayne Johnson',job:'Actor',from:'USA',g:'m',born:'1972-05-02',full:'Dwayne Douglas Johnson, "The Rock"',prof:'Actor and professional wrestler',tags:['pro'],key:['dwayne','the rock','the-rock','therock','the_rock']},
+  {id:'mrbeast',name:'MrBeast',job:'YouTuber',from:'USA',g:'m',born:'1998-05-07',full:'James Stephen "Jimmy" Donaldson',prof:'YouTuber',tags:['stage'],key:['beast','donaldson']},
+  {id:'harry-styles',name:'Harry Styles',job:'Singer',from:'UK',g:'m',born:'1994-02-01',full:'Harry Edward Styles',prof:'Singer, solo and with One Direction',key:['styles','harry']},
+  {id:'tom-holland',name:'Tom Holland',job:'Actor',from:'UK',g:'m',born:'1996-06-01',full:'Thomas Stanley Holland',prof:'Actor, known for playing Spider-Man',key:['holland']},
+  {id:'beyonce',name:'Beyoncé',job:'Singer',from:'USA',g:'f',born:'1981-09-04',full:'Beyoncé Giselle Knowles-Carter',prof:"Singer, solo and with Destiny's Child",key:['beyonc']},
+  {id:'rihanna',name:'Rihanna',job:'Singer',from:'Barbados',g:'f',born:'1988-02-20',full:'Robyn Rihanna Fenty',prof:'Singer and founder of Fenty Beauty',key:['rihanna']},
+  {id:'zendaya',name:'Zendaya',job:'Actress',from:'USA',g:'f',born:'1996-09-01',full:'Zendaya Maree Stoermer Coleman',prof:'Actress, known for Euphoria and Dune',key:['zendaya']},
+  {id:'billie-eilish',name:'Billie Eilish',job:'Singer',from:'USA',g:'f',born:'2001-12-18',full:"Billie Eilish Pirate Baird O'Connell",prof:'Singer and songwriter',key:['billie','eilish']},
+  {id:'shakira',name:'Shakira',job:'Singer',from:'Colombia',g:'f',born:'1977-02-02',full:'Shakira Isabel Mebarak Ripoll',prof:'Singer and songwriter',tags:['sp'],key:['shakira']},
+  {id:'jenna-ortega',name:'Jenna Ortega',job:'Actress',from:'USA',g:'f',born:'2002-09-27',full:'Jenna Marie Ortega',prof:'Actress, known for Wednesday',key:['jenna','ortega']}
+];
+const TOTAL = CAST.length;
+const byId = Object.fromEntries(CAST.map(c => [c.id, c]));
+const age = c => {
+  if (!c.born) return c.life || c.approx;
+  const [y,m,d] = c.born.split('-').map(Number), n = new Date();
+  return String(n.getFullYear() - y - (n.getMonth()+1 < m || (n.getMonth()+1 === m && n.getDate() < d) ? 1 : 0));
+};
+const facts = c => `${c.job} · ${c.from} · ${age(c)}`;
+const longFacts = c => `${c.job}${c.job==='Slushy Noobz' ? ' (YouTuber)' : ''} · ${c.from} · ${c.born ? `born ${c.born.slice(0,4)}, age ${age(c)}` : c.life || 'in his '+c.approx}`;
 
-const ymd = s => s.split('-').map(Number);
-function ageAt(born, end) {
-  const [y,m,d] = ymd(born), e = end ? ymd(end) : (n => [n.getFullYear(), n.getMonth()+1, n.getDate()])(new Date());
-  return e[0] - y - (e[1] < m || (e[1] === m && e[2] < d) ? 1 : 0);
-}
-const years = c => c.born ? ageAt(c.born, c.died) : c.approx_age ?? null;
-const age = c => c.died ? `${c.born ? c.born.slice(0,4) : '?'}–${c.died.slice(0,4)}` : c.born ? String(years(c)) : c.age_note || (c.approx_age != null ? `~${c.approx_age}` : '?');
-const GENDER = {m:'Man', f:'Woman', x:'Other'};
-const facts = c => `${c.job} · ${c.from || '?'} · ${age(c)}`;
-const longFacts = c => `${c.job}${c.secondary ? ' / ' + c.secondary : ''} · ${c.nationality || c.from || '?'} · ${c.died ? `${age(c)} (historical)` : c.born ? `born ${c.born.slice(0,4)}, age ${years(c)}` : c.age_note ? `age ${c.age_note}` : 'age unknown'}`;
-
-/* ================= QUESTIONS =================
-   Every answer is worked out from the character's fields, so editing a character
-   changes the hints at once. null means the data cannot say, so the game stays out of it. */
-const jobTxt = c => `${c.profession} ${c.secondary}`.toLowerCase();
-const hasJob = re => c => re.test(jobTxt(c));
-const known = (v, t) => v == null || v === '' || v === 'unknown' ? null : t(v);
-const ctry = c => normCountry(c.country);
-const yrs = (c, t) => { const y = years(c); return y == null ? null : t(y); };
-const STATIC_IDEAS = {
+/* ================= QUESTIONS ================= */
+// [chip label, full question, answer]. The answer uses public facts only and goes by the job shown on the card.
+// null means people could reasonably disagree, so the game stays out of it.
+const years = c => c.born ? +age(c) : c.approx ? 25 : 53;       // Isabella I lived to 53
+const tag = (c,t) => (c.tags || []).includes(t);
+const isIn = (...l) => c => l.includes(c.from);
+const acts = c => c.job === 'Actor' || c.job === 'Actress', sings = c => c.job === 'Singer', tubes = c => c.job === 'YouTuber' || c.job === 'Slushy Noobz';
+const IDEAS = {
   GENERAL: [
-    ['Man?','Is your character a man?',c => c.gender === 'm'],['Woman?','Is your character a woman?',c => c.gender === 'f'],
-    ['Under 30?','Is your character younger than 30?',c => c.died ? false : yrs(c, y => y < 30)],
-    ['Over 40?','Is your character older than 40?',c => yrs(c, y => y > 40)],
-    ['Teenager?','Is your character a teenager?',c => c.died ? false : yrs(c, y => y >= 13 && y <= 19)],
-    ['Alive today?','Is your character alive today?',c => !c.died],
+    ['Man?','Is your character a man?',c => c.g === 'm'],['Woman?','Is your character a woman?',c => c.g === 'f'],
+    ['Under 30?','Is your character younger than 30?',c => !c.life && years(c) < 30],['Over 40?','Is your character older than 40?',c => years(c) > 40],
+    ['Teenager?','Is your character a teenager?',c => !c.life && years(c) < 20],
+    ['Alive today?','Is your character alive today?',c => !c.life],
     ['Famous worldwide?','Is your character famous worldwide?',() => null]
   ],
   JOB: [
-    ['Footballer?','Is your character a football player?',hasJob(/football|soccer/)],
-    ['Singer?','Is your character a singer?',hasJob(/singer|rapper|musician/)],
-    ['Actor?','Is your character an actor?',hasJob(/actor|actress/)],
-    ['Politician?','Is your character a politician?',hasJob(/politic|president|prime minister/)],
-    ['YouTuber?','Is your character a YouTuber?',c => hasJob(/youtub|streamer|content creator/)(c) || c.category === 'Internet'],
-    ['Athlete?','Is your character an athlete?',c => c.category === 'Sports' || !!c.athlete],
-    ['Ever led a country?','Has your character ever led a country?',c => !!c.led_country]
+    ['Footballer?','Is your character a football player?',c => c.job === 'Footballer'],['Singer?','Is your character a singer?',sings],
+    ['Actor?','Is your character an actor?',acts],['Politician?','Is your character a politician?',c => c.job === 'Politician'],
+    ['YouTuber?','Is your character a YouTuber?',tubes],['Athlete?','Is your character an athlete?',c => c.job === 'Footballer' || (tag(c,'pro') ? null : false)],
+    ['Ever led a country?','Has your character ever led a country?',c => tag(c,'led')]
   ],
   ORIGIN: [
-    ['European?','Is your character European?',c => c.region ? c.region === 'Europe' : null],
-    ['American?','Is your character American?',c => ctry(c) ? ['USA','Puerto Rico'].includes(ctry(c)) : null],
-    ['From the USA?','Is your character from the USA?',c => !ctry(c) || ctry(c) === 'Puerto Rico' ? null : ctry(c) === 'USA'],
-    ['Latin America?','Is your character from Latin America?',c => c.region ? c.region === 'Latin America' : null],
-    ['Spanish?','Is your character Spanish?',c => ctry(c) ? ctry(c) === 'Spain' : null],
-    ['British?','Is your character British?',c => ctry(c) ? ctry(c) === 'UK' : null],
-    ['Puerto Rican?','Is your character Puerto Rican?',c => ctry(c) ? ctry(c) === 'Puerto Rico' : null]
+    ['European?','Is your character European?',isIn('Spain','France','UK','Portugal')],
+    ['American?','Is your character American?',isIn('USA','Puerto Rico')],['From the USA?','Is your character from the USA?',c => c.from === 'Puerto Rico' ? null : c.from === 'USA'],
+    ['Latin America?','Is your character from Latin America?',isIn('Argentina','Puerto Rico','Colombia')],
+    ['Spanish?','Is your character Spanish?',isIn('Spain')],['British?','Is your character British?',isIn('UK')],['Puerto Rican?','Is your character Puerto Rican?',isIn('Puerto Rico')]
   ],
   OTHER: [
-    ['Social media?','Is your character associated with social media?',c => c.category === 'Internet' || null],
-    ['Known for music?','Is your character primarily known for music?',c => c.category === 'Music'],
-    ['Movies or TV?','Is your character known for movies or television?',c => c.category === 'Film & TV' || (['Music','Politics'].includes(c.category) ? null : false)],
-    ['Sings in Spanish?','Does your character sing in Spanish?',c => c.category !== 'Music' ? false : c.language ? /spanish|español|espanol|castilian/i.test(c.language) : null],
-    ['Stage name?','Does your character use a stage name?',c => !!c.stage_name],
-    ['Dark hair?','Does your character have dark hair?',c => known(c.hair_color, v => v === 'dark')],
-    ['Blonde?','Is your character blonde?',c => known(c.hair_color, v => v === 'blonde')],
-    ['Long hair?','Does your character have long hair?',c => known(c.hair_length, v => v === 'long')],
-    ['Facial hair?','Does your character have facial hair?',c => known(c.facial_hair, v => v === 'yes')]
+    ['Social media?','Is your character associated with social media?',c => tubes(c) || null],
+    ['Known for music?','Is your character primarily known for music?',sings],['Movies or TV?','Is your character known for movies or television?',c => acts(c) || (sings(c) || c.job === 'Politician' ? null : false)],
+    ['Sings in Spanish?','Does your character sing in Spanish?',c => tag(c,'sp') || (sings(c) ? null : false)],['Stage name?','Does your character use a stage name?',c => tag(c,'stage') || null],
+    ['Dark hair?','Does your character have dark hair?',() => null],['Blonde?','Is your character blonde?',() => null],
+    ['Long hair?','Does your character have long hair?',() => null],['Facial hair?','Does your character have facial hair?',() => null]
   ]
 };
-// The fixed ideas, plus one per profession and per country found in the roster in use.
-function ideas() {
-  if (ideaCache && ideaCache.cast === CAST) return ideaCache.v;
-  const v = Object.fromEntries(Object.entries(STATIC_IDEAS).map(([k,l]) => [k,[...l]]));
-  const art = w => /^[aeiou]/i.test(w) ? 'an' : 'a';
-  for (const j of [...new Set(CAST.map(c => c.profession).filter(Boolean))].sort()) {
-    const people = CAST.filter(c => c.profession === j);
-    if (!STATIC_IDEAS.JOB.some(([, , t]) => people.every(c => t(c) === true))) v.JOB.push([`${j}?`, `Is your character ${art(j)} ${j.toLowerCase()}?`, c => c.profession === j]);
-  }
-  for (const l of [...new Set(CAST.map(ctry).filter(Boolean))].filter(x => !['Spain','UK','USA','Puerto Rico'].includes(x)).sort())
-    v.ORIGIN.push([`${l}?`, `Is your character from ${l}?`, c => ctry(c) ? ctry(c) === l : null]);
-  ideaCache = {cast:CAST, v}; return v;
-}
-const allIdeas = () => Object.values(ideas()).flat();
+const ALL_IDEAS = Object.values(IDEAS).flat();
 
 /* ================= SMALL HELPERS ================= */
 const $ = s => document.querySelector(s);
@@ -149,12 +135,12 @@ const rand = n => { const a = new Uint32Array(1), lim = 2**32 - 2**32 % n; do cr
 // Fisher-Yates, using the same unbiased random source as everything else.
 function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i],a[j]] = [a[j],a[i]]; } return a; }
 // Reshuffle until no more than two of the same gender sit together in a row (reading order)
-// and every column is mixed. For unusual rosters where that is impossible, the rules relax.
-function boardOrder(list = CAST) {
-  for (let t = 1; ; t++) {
-    const o = shuffle(list); let ok = true;
-    if (t <= 6000) for (let i = 2; ok && i < o.length; i++) ok = !(o[i].g === o[i-1].g && o[i].g === o[i-2].g);
-    if (t <= 3000 && o.length >= 12) for (let c = 0; ok && c < 6; c++) ok = new Set(o.filter((_,i) => i % 6 === c).map(x => x.g)).size > 1;
+// and no column is a single-gender stack. Every arrangement that passes is equally likely.
+function boardOrder() {
+  for (;;) {
+    const o = shuffle(CAST); let ok = true;
+    for (let i = 2; ok && i < o.length; i++) ok = !(o[i].g === o[i-1].g && o[i].g === o[i-2].g);
+    for (let c = 0; ok && c < 6; c++) ok = new Set(o.filter((_,i) => i % 6 === c).map(x => x.g)).size === 2;
     if (ok) return o;
   }
 }
@@ -219,7 +205,7 @@ const audio = (() => {
 const sfx = k => audio.play(k);
 
 /* ================= PHOTOS ================= */
-// Order of preference: the roster's shared photo (Supabase Storage) > Photo Booth (this browser) > photo-pack.js > assets/images/<id>.jpg
+// Order of preference: Photo Booth (this browser) > photo-pack.js > assets/images/<id>.jpg
 const PH_W = 500, PH_H = 501;             // the bundled "missing" images have this exact size
 const photos = {};
 const okImg = s => typeof s === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s);
@@ -228,7 +214,7 @@ const packed = id => { const s = window.GW_PHOTO_PACK && window.GW_PHOTO_PACK[id
 const fileSrc = {};
 function resolvePhoto(id) { photos[id] = booth(id) || packed(id) || fileSrc[id] || null; }
 function loadPhotos() {
-  return Promise.all(DEFAULT_IDS.map(id => ({id})).map(c => new Promise(res => {
+  return Promise.all(CAST.map(c => new Promise(res => {
     resolvePhoto(c.id);
     const i = new Image();
     i.onload = () => { if (i.naturalWidth !== PH_W || i.naturalHeight !== PH_H) fileSrc[c.id] = i.src; resolvePhoto(c.id); res(); };
@@ -236,8 +222,7 @@ function loadPhotos() {
     i.src = `${location.protocol.startsWith('http') ? '/' : ''}assets/images/${c.id}.jpg`;
   })));
 }
-const srcOf = c => (c.photo_path && storageUrl(c.photo_path)) || photos[c.id] || null;
-const photoCount = () => CAST.filter(c => srcOf(c)).length;
+const photoCount = () => CAST.filter(c => photos[c.id]).length;
 const HUES = [222,268,322,196];
 function placeholder(c) {
   const n = CAST.indexOf(c);
@@ -245,11 +230,10 @@ function placeholder(c) {
 }
 function photo(c) {
   const box = h('div',{class:'photo'});
-  const src = srcOf(c);
-  if (src) {
+  if (photos[c.id]) {
     const i = h('img',{alt:'',draggable:'false'});
     i.onerror = () => i.replaceWith(placeholder(c));
-    i.src = src; box.append(i);
+    i.src = photos[c.id]; box.append(i);
   } else box.append(placeholder(c));
   return box;
 }
@@ -298,7 +282,6 @@ let lastPair = [];            // previous match's secrets, so a rematch deals ne
 function newMatch() {
   netStop();
   confetti.stop();
-  setCast(activeRoster());   // this match keeps this roster even if someone edits it meanwhile
   // Secrets first, board order second: two independent draws.
   secrets = shuffle(CAST.map(c => c.id).filter(id => !lastPair.includes(id))).slice(0,2);
   G = {live:true, phase:'setup', order:boardOrder(), first:null, cur:null, turn:0, off:[new Set(),new Set()], log:[], two:[false,false], scroll:[0,0], nextId:1};
@@ -449,7 +432,7 @@ function playTurn() {
 
   const L = logPanel(p);
   const guessBtn = btn('MAKE YOUR GUESS','purple',() => guess(p),'target');
-  const grid = h('div',{class:'grid',tabindex:'-1',style:`--rows:${Math.ceil(order.length/6)}`}, cards.map((el,i) => h('div',{class:'cell'}, el,
+  const grid = h('div',{class:'grid',tabindex:'-1'}, cards.map((el,i) => h('div',{class:'cell'}, el,
     h('button',{class:'inf',type:'button',title:`About ${order[i].name}`,'aria-label':`About ${order[i].name}`,onclick:() => { sfx('click'); inspect(order[i]); }}, icon('info')))));
   let row = -1;
   const onScroll = () => {
@@ -490,15 +473,13 @@ function tickSound(e) { if (e.pointerType === 'mouse' && performance.now() - las
 /* ================= CHARACTER INFO ================= */
 // Public facts only. This never looks at the secrets or at either player's board.
 function inspect(c) {
-  const yes = allIdeas().filter(i => i[2](c) === true).map(i => i[0].replace('?',''));
-  const line = (k,v) => v ? h('div',{}, h('dt',{},k), h('dd',{},v)) : null;
+  const yes = ALL_IDEAS.filter(i => i[2](c) === true).map(i => i[0].replace('?',''));
+  const line = (k,v) => h('div',{}, h('dt',{},k), h('dd',{},v));
   modal({title:c.name.toUpperCase(),cls:'insp',body:h('div',{class:'ins'}, h('div',{class:'slot'},photo(c)), h('div',{},
-    h('dl',{}, line('FULL NAME',c.full_name), line('PROFESSION',[c.profession, c.secondary].filter(Boolean).join(' / ')), line('CATEGORY',c.category),
-      line('NATIONALITY',[c.nationality, c.country && c.country !== c.nationality ? `(${c.country})` : ''].filter(Boolean).join(' ')),
-      line('GENDER',GENDER[c.gender]), line(c.died ? 'LIVED' : 'AGE', c.died ? `${age(c)} (historical figure)` : c.born ? `${years(c)}, born ${c.born.slice(0,4)}` : c.age_note || (c.approx_age != null ? `About ${c.approx_age}` : 'Unknown')),
-      line('LANGUAGE',c.language), line('KNOWN FOR',c.known_for), line('ABOUT',c.description), line('ALSO',(c.traits || []).join(', '))),
+    h('dl',{}, line('FULL NAME',c.full), line('KNOWN AS',c.prof), line('COUNTRY',c.from), line('GENDER',c.g === 'm' ? 'Man' : 'Woman'),
+      line(c.life ? 'LIVED' : 'AGE', c.life ? `${c.life} (historical figure)` : c.born ? `${age(c)}, born ${c.born.slice(0,4)}` : `In his ${c.approx}`)),
     h('h3',{},'ANSWERS YES TO'), h('div',{class:'yes'}, yes.map(y => h('span',{},y))),
-    ctry(c) === 'Puerto Rico' && h('p',{class:'tiny'},'Puerto Rico is a US territory, so "American" counts as yes here.'))),
+    c.from === 'Puerto Rico' && h('p',{class:'tiny'},'Puerto Rico is a US territory, so "American" counts as yes here.'))),
     actions:[{label:'CLOSE',cls:'pink'}]});
 }
 function muteBtn() {
@@ -516,7 +497,7 @@ let cat = 'GENERAL';
 function logPanel(p) {
   let ans = null; const out = {onadd:null};
   const list = h('div',{class:'list'}), chips = h('div',{class:'chips','aria-label':'Question ideas'}), score = h('div',{class:'qcount'});
-  const tabs = h('div',{class:'tabs',role:'tablist','aria-label':'Question categories'}, Object.keys(STATIC_IDEAS).map(k => h('button',{type:'button',role:'tab',onclick:() => { sfx('click'); cat = k; drawChips(); chips.scrollTop = 0; }},k)));
+  const tabs = h('div',{class:'tabs',role:'tablist','aria-label':'Question categories'}, Object.keys(IDEAS).map(k => h('button',{type:'button',role:'tab',onclick:() => { sfx('click'); cat = k; drawChips(); chips.scrollTop = 0; }},k)));
   const input = h('input',{type:'text',maxlength:'120',placeholder:'Type a question, or pick one below','aria-label':'Question',autocomplete:'off',onkeydown:e => { if (e.key === 'Enter') add(); }});
   const mk = (v,label,cls) => h('button',{class:'btn '+cls,type:'button','aria-pressed':'false',onclick:() => { sfx('click'); setAns(ans === v ? null : v); }},label);
   const yes = mk(true,'YES','green'), no = mk(false,'NO','red');
@@ -542,7 +523,7 @@ function logPanel(p) {
   function drawChips() {
     [...tabs.children].forEach(t => t.setAttribute('aria-selected',t.textContent === cat));
     const asked = new Set(G.log.filter(e => e.p === p).map(e => e.q.toLowerCase())), left = G.order.filter(c => !G.off[p].has(c.id));
-    chips.replaceChildren(...ideas()[cat].map(([s,q,test]) => {
+    chips.replaceChildren(...IDEAS[cat].map(([s,q,test]) => {
       const used = asked.has(q.toLowerCase()), a = new Set(left.map(test)), flat = left.length > 1 && a.size === 1 && !a.has(null);
       return h('button',{type:'button',title:used ? 'You already asked this' : flat ? `${q} Everyone left on your board has the same answer.` : q,class:used ? 'used' : flat ? 'flat' : '',
         onclick:() => { sfx('click'); input.value = q; yes.focus({preventScroll:true}); }},s);
@@ -635,7 +616,7 @@ function newGame() {
 let wallTimer;
 function menu() {
   closeModal(true); document.body.classList.remove('p1','p2'); audio.muffle(false); confetti.stop(); clearInterval(wallTimer);
-  netStop(); setUrl(null); setCast(activeRoster());
+  netStop(); setUrl(null);
   const nameIn = h('input',{type:'text',maxlength:'12',value:netName || 'CRISTIAN',autocomplete:'off',spellcheck:'false'});
   const myName = () => { const v = nameIn.value.trim().toUpperCase().slice(0,12) || 'CRISTIAN'; netName = v; store.set('netName',v); return v; };
   nameIn.addEventListener('change',myName);
@@ -651,12 +632,9 @@ function menu() {
         typeof resume === 'string' && btn(`RESUME ROOM ${resume}`,'purple wide',() => { myName(); enterRoom(resume); }),
         btn('HOW TO PLAY','',howTo,'help'), btn('SETTINGS','',settings,'gear'),
         btn('HALL OF FAME','purple',hall,'cup'), btn('PHOTO BOOTH','purple',photoBooth,'cam'),
-        btn('CHARACTER EDITOR','cyan',rosterEditor,'grid'), btn('SAME-SCREEN MODE','ghost',newGame))),
-    h('section',{class:'wall',style:`--wr:${Math.ceil(TOTAL/6)}`}, wall,
-      missing > 0 && h('div',{class:'wallnote panel'}, h('span',{}, h('b',{},`${TOTAL - missing} of ${TOTAL} photos added.`),' Add them in the CHARACTER EDITOR (shared) or the PHOTO BOOTH (this browser only).'), btn('ADD PHOTOS','cyan sm',rosterEditor)))));
-  // when the latest roster arrives from the server, show it
-  const shown = JSON.stringify(CAST.map(c => [c.id, c.name, c.photo_path, c.profession, c.country]));
-  rosterHook = () => { if (!wall[0] || !wall[0].isConnected) { rosterHook = null; return; } if (JSON.stringify(activeRoster().map(c => [c.id, c.name, c.photo_path, c.profession, c.country])) !== shown && !document.activeElement.matches('input')) menu(); };
+        btn('SAME-SCREEN MODE','ghost wide',newGame))),
+    h('section',{class:'wall'}, wall,
+      missing > 0 && h('div',{class:'wallnote panel'}, h('span',{}, h('b',{},`${TOTAL - missing} of ${TOTAL} photos added.`),' Add them in the Photo Booth. The game works without them too.'), btn('ADD PHOTOS','cyan sm',photoBooth)))));
   // Two fighting-game cursors wander over the roster (before any secrets exist).
   let at = [0,5];
   const hop = () => {
@@ -845,13 +823,7 @@ const ERR = {
   NOT_YOUR_TURN:'It is not your turn.', QUESTION_PENDING:'A question is still waiting for its answer.',
   NO_ACTIVE_MATCH:'There is no match running right now.', TOO_MANY_ROOMS:'Too many rooms created. Wait a while and try again.',
   NAME_REQUIRED:'Enter your name first.', OPPONENT_STILL_CONNECTED:'Your opponent was seen recently, so you cannot claim the win yet.',
-  WAITING_FOR_OPPONENT:'Wait for your opponent to join first.',
-  NOT_EDITOR:'Only editors can change the roster. Unlock editing with the editor code first.', NOT_OWNER:'Only an owner can do that.',
-  CHANGED_ELSEWHERE:'Someone else saved this character after you opened it.', BAD_FIELD:'One of the fields is not valid.',
-  BAD_PHOTO:'The photo could not be attached. Nothing was saved.', PHOTO_UPLOAD:'The photo could not be uploaded. Nothing was saved and the previous photo is unchanged.',
-  ROSTER_TOO_SMALL:'The roster needs at least 2 active characters.', NO_DEFAULT:'This character has no original version to go back to.',
-  WRONG_CODE:'That editor code is not right.', EDITOR_CODE_NOT_SET:'No editor code exists yet. Create one in Supabase (see the README).',
-  TOO_MANY_ATTEMPTS:'Too many wrong codes. Try again in an hour.', ID_TAKEN:'A character with that name was just added. Try again.', NO_SUCH_CHARACTER:'That character no longer exists.', TRY_AGAIN:'Something went wrong. Try again.'
+  WAITING_FOR_OPPONENT:'Wait for your opponent to join first.', TRY_AGAIN:'Something went wrong. Try again.'
 };
 class NetError extends Error { constructor(code) { super(ERR[code] || ERR.TRY_AGAIN); this.code = code; } }
 const errText = e => (e && e.message) || ERR.TRY_AGAIN;
@@ -885,10 +857,8 @@ async function rpc(fn, args) {
   let res;
   try { res = await sb.rpc(fn, args); } catch { throw new NetError('NETWORK'); }
   if (res.error) {
-    const m = String(res.error.message || '').match(/GW:([A-Z_]+)(?::(\w+))?/);
-    const e = new NetError(m ? m[1] : /fetch|network|Failed/i.test(res.error.message || '') || !res.error.code ? 'NETWORK' : 'TRY_AGAIN');
-    if (m && m[2]) e.detail = m[2];
-    throw e;
+    const m = String(res.error.message || '').match(/GW:([A-Z_]+)/);
+    throw new NetError(m ? m[1] : /fetch|network|Failed/i.test(res.error.message || '') || !res.error.code ? 'NETWORK' : 'TRY_AGAIN');
   }
   return res.data;
 }
@@ -1065,13 +1035,7 @@ function apply(st, first) {
   }
   render();
 }
-function useMatchCast() {
-  const snap = R.st.game.roster;
-  if (snap && snap.length) { if (R.castFor !== R.st.game.match_no || CAST !== R.cast) { R.cast = snap.map(norm); R.castFor = R.st.game.match_no; setCast(R.cast); } }
-  else if (R.cast !== 'latest' || CAST.some(c => !c.active)) { R.cast = 'latest'; setCast(activeRoster()); }
-}
 function render() {
-  useMatchCast();
   const st = R.st, g = st.game, me = st.me;
   const mePl = st.players.find(p => p.seat === me);
   let key;
@@ -1291,7 +1255,7 @@ function netBoard() {
     actions:[{label:'GO BACK'},{label:'ELIMINATE ALL',cls:'red',fn:() => { all(true); sfx('eliminate'); netUnlock('first'); }}]}));
   const restAll = btn('RESTORE ALL','green sm',() => { all(false); sfx('restore'); });
   const guessBtn = btn('MAKE YOUR GUESS','purple',() => netGuess(order),'target');
-  const grid = h('div',{class:'grid',tabindex:'-1',style:`--rows:${Math.ceil(order.length/6)}`}, cards.map((el,i) => h('div',{class:'cell'}, el,
+  const grid = h('div',{class:'grid',tabindex:'-1'}, cards.map((el,i) => h('div',{class:'cell'}, el,
     h('button',{class:'inf',type:'button',title:`About ${order[i].name}`,'aria-label':`About ${order[i].name}`,onclick:() => { sfx('click'); inspect(order[i]); }}, icon('info')))));
   let row = -1;
   const onScroll = () => {
@@ -1337,7 +1301,7 @@ function netBoard() {
 function netLog(order) {
   const me = R.st.me, opp = 3 - me;
   const list = h('div',{class:'list'}), chips = h('div',{class:'chips','aria-label':'Question ideas'}), score = h('div',{class:'qcount'});
-  const tabs = h('div',{class:'tabs',role:'tablist','aria-label':'Question categories'}, Object.keys(STATIC_IDEAS).map(k => h('button',{type:'button',role:'tab',onclick:() => { sfx('click'); cat = k; drawChips(); chips.scrollTop = 0; }},k)));
+  const tabs = h('div',{class:'tabs',role:'tablist','aria-label':'Question categories'}, Object.keys(IDEAS).map(k => h('button',{type:'button',role:'tab',onclick:() => { sfx('click'); cat = k; drawChips(); chips.scrollTop = 0; }},k)));
   const input = h('input',{type:'text',maxlength:'120',placeholder:'Type a YES or NO question','aria-label':'Question',autocomplete:'off',onkeydown:e => { if (e.key === 'Enter') ask(); }});
   const askBtn = btn('ASK','cyan',() => ask());
   const box = h('div',{class:'qbox'});
@@ -1359,7 +1323,7 @@ function netLog(order) {
   function drawChips() {
     [...tabs.children].forEach(t => t.setAttribute('aria-selected',t.textContent === cat));
     const asked = new Set(R.st.questions.filter(e => e.asker_seat === me).map(e => e.question.toLowerCase())), left = order.filter(c => !R.off.has(c.id));
-    chips.replaceChildren(...ideas()[cat].map(([s,q,test]) => {
+    chips.replaceChildren(...IDEAS[cat].map(([s,q,test]) => {
       const used = asked.has(q.toLowerCase()), a = new Set(left.map(test)), flat = left.length > 1 && a.size === 1 && !a.has(null);
       return h('button',{type:'button',title:used ? 'You already asked this' : flat ? `${q} Everyone left on your board has the same answer.` : q,class:used ? 'used' : flat ? 'flat' : '',
         onclick:() => { sfx('click'); input.value = q; askBtn.focus({preventScroll:true}); }},s);
@@ -1492,360 +1456,6 @@ function netJoinPrompt() {
   code.focus();
 }
 
-/* =====================================================================
-   CHARACTER EDITOR
-   Reads and writes the shared roster in Supabase. The server checks that the
-   caller is an editor on every change; hiding buttons here is only for comfort.
-   ===================================================================== */
-const CATEGORIES = ['Sports','Music','Film & TV','Politics','Internet','Royalty','Business','Other'];
-const REGIONS = ['Europe','North America','Latin America','Caribbean','Africa','Asia','Middle East','Oceania'];
-const REGION_OF = {Spain:'Europe',France:'Europe',UK:'Europe',Portugal:'Europe',Italy:'Europe',Germany:'Europe',Ireland:'Europe',Netherlands:'Europe',Belgium:'Europe',
-  Sweden:'Europe',Norway:'Europe',Denmark:'Europe',Poland:'Europe',Croatia:'Europe',Serbia:'Europe',Greece:'Europe',Switzerland:'Europe',Austria:'Europe',
-  USA:'North America',Canada:'North America',Mexico:'Latin America',Argentina:'Latin America',Colombia:'Latin America',Brazil:'Latin America',Chile:'Latin America',
-  Peru:'Latin America',Venezuela:'Latin America',Uruguay:'Latin America','Puerto Rico':'Latin America',Cuba:'Latin America','Dominican Republic':'Latin America',
-  Barbados:'Caribbean',Jamaica:'Caribbean',Japan:'Asia','South Korea':'Asia',China:'Asia',India:'Asia',Australia:'Oceania','New Zealand':'Oceania',
-  Nigeria:'Africa','South Africa':'Africa',Egypt:'Africa',Morocco:'Africa',Israel:'Middle East','Saudi Arabia':'Middle East',Turkey:'Middle East'};
-const EDIT_FIELDS = ['name','full_name','profession','secondary','category','gender','nationality','country','region','language','born','died',
-  'approx_age','age_note','known_for','description','stage_name','led_country','athlete','hair_color','hair_length','facial_hair','traits'];
-const FIELD_LABEL = {name:'Display name',full_name:'Full name',profession:'Profession',secondary:'Secondary profession',category:'Category',gender:'Gender',
-  nationality:'Nationality',country:'Country of origin',region:'Region',language:'Language',born:'Date of birth',died:'Date of death',approx_age:'Approximate age',
-  age_note:'Age note',known_for:'Known for',description:'Short description',stage_name:'Stage name',led_country:'Has led a country',athlete:'Professional athlete',
-  hair_color:'Hair colour',hair_length:'Hair length',facial_hair:'Facial hair',traits:'Other characteristics',photo_path:'Photograph',active:'Active',created:'Created',id:'ID'};
-const storageUrl = path => NET.cfg && NET.cfg.supabaseUrl && path ? `${NET.cfg.supabaseUrl}/storage/v1/object/public/gw-photos/${path}` : null;
-let rosterChan = null, rosterHook = null;
-
-async function rosterLoad() {
-  const d = await rpc('gw_get_roster', {});
-  ROSTER = d.characters.map(norm); rosterInfo = {version:d.version, me:d.me || {}, live:true};
-  if (!(G && G.live) && !(R && R.st.game.roster)) setCast(activeRoster()); else byId = {...Object.fromEntries(ROSTER.map(c => [c.id, c])), ...Object.fromEntries(CAST.map(c => [c.id, c]))};
-  rosterListen();
-  return d;
-}
-async function rosterListen() {
-  if (rosterChan || !NET.sb) return;
-  try { await NET.sb.realtime.setAuth(); } catch {}
-  rosterChan = NET.sb.channel('gw-roster', {config:{private:true}});
-  rosterChan.on('broadcast', {event:'roster'}, msg => { if (msg.payload && msg.payload.v !== rosterInfo.version) rosterRefresh(); }).subscribe();
-}
-async function rosterRefresh() { try { await rosterLoad(); } catch { return; } if (rosterHook) rosterHook(); }
-// Called once at start-up: the menu shows the latest roster as soon as it arrives.
-async function rosterBoot() {
-  if (!(await netConfig())) return;
-  try { await netClient(); await rosterLoad(); if (rosterHook) rosterHook(); } catch {}
-}
-function uniqueSlug(name) {
-  const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40) || 'character';
-  let id = base, n = 2; while (ROSTER.some(c => c.id === id)) id = `${base}-${n++}`; return id;
-}
-const editErr = e => e.code === 'BAD_FIELD' ? `Check "${FIELD_LABEL[e.detail] || e.detail}". It is missing or not valid.` : errText(e);
-
-/* ---------- the roster screen ---------- */
-const ED = {q:'', gender:'', job:'', country:'', cat:'', status:'all', sort:'name'};
-async function rosterEditor() {
-  closeModal(true); clearInterval(wallTimer); netStop(); setUrl(null); document.body.classList.remove('p1','p2'); confetti.stop();
-  screenEl.replaceChildren(h('div',{class:'center'}, h('div',{class:'netwait'}, h('div',{class:'loader'}, [0,1,2,3].map(() => h('i'))), h('p',{class:'px'},'LOADING ROSTER...'))));
-  if (!(await netConfig())) return netFail(new NetError('NOT_CONFIGURED'), null);
-  try { await netClient(); await rosterLoad(); } catch (e) { return netFail(e, null); }
-  setCast(ROSTER);
-  const grid = h('div',{class:'rgrid'}), count = h('div',{class:'rcount'}), access = h('div',{class:'access'}), tools = h('div',{class:'rtools'}), filters = h('div',{class:'rfilters'});
-  const search = h('input',{type:'search',placeholder:'Search name, profession or nationality','aria-label':'Search characters',value:ED.q,oninput:() => { ED.q = search.value; draw(); }});
-  const sel = (key, label, opts) => { const s = h('select',{'aria-label':label,onchange:() => { ED[key] = s.value; draw(); }}, opts.map(([v,t]) => h('option',{value:v},t))); s.value = ED[key]; if (s.value !== ED[key]) { ED[key] = ''; s.value = ''; } return s; };
-  function buildFilters() {
-    const uniq = f => [...new Set(ROSTER.map(f).filter(Boolean))].sort((a,b) => a.localeCompare(b));
-    filters.replaceChildren(search,
-      sel('gender','Gender',[['','All genders'],['m','Men'],['f','Women'],['x','Other']]),
-      sel('job','Profession',[['','All professions'], ...uniq(c => c.profession).map(x => [x,x])]),
-      sel('country','Nationality',[['','All countries'], ...uniq(c => c.from).map(x => [x,x])]),
-      sel('cat','Category',[['','All categories'], ...CATEGORIES.map(x => [x,x])]),
-      sel('status','Status',[['all','Active and inactive'],['active','Active only'],['inactive','Inactive only']]),
-      sel('sort','Sort',[['name','Sort: name'],['profession','Sort: profession'],['country','Sort: nationality'],['recent','Sort: recently edited']]));
-  }
-  function draw() {
-    const q = ED.q.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    const flat = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    let list = ROSTER.filter(c => (!q || [c.name, c.full_name, c.profession, c.secondary, c.nationality, c.country].some(x => flat(x).includes(q)))
-      && (!ED.gender || c.gender === ED.gender) && (!ED.job || c.profession === ED.job) && (!ED.country || c.from === ED.country)
-      && (!ED.cat || c.category === ED.cat) && (ED.status === 'all' || (ED.status === 'active') === c.active));
-    const by = {name:c => c.name, profession:c => c.profession + ' ' + c.name, country:c => c.from + ' ' + c.name};
-    list = ED.sort === 'recent' ? list.sort((a,b) => String(b.updated_at).localeCompare(String(a.updated_at))) : list.sort((a,b) => by[ED.sort](a).localeCompare(by[ED.sort](b)));
-    const act = ROSTER.filter(c => c.active).length;
-    count.textContent = `${act} ACTIVE · ${ROSTER.length - act} INACTIVE · SHOWING ${list.length}`;
-    grid.replaceChildren(...(list.length ? list.map(c => h('button',{type:'button',class:'rcard'+(c.active ? '' : ' inactive'),'data-id':c.id,onclick:() => { sfx('click'); editCharacter(c.id, draw); }},
-      h('div',{class:'rph'}, photo(c), !c.active && h('em',{},'INACTIVE')),
-      h('div',{class:'ri'}, h('b',{},c.name), h('span',{},`${c.profession} · ${c.from || '?'}`), h('span',{},`${GENDER[c.gender]} · ${age(c)}`),
-        h('span',{class:'tagrow'}, h('i',{},c.category), c.died && h('i',{class:'hist'},'HISTORICAL'), c.photo_path && h('i',{class:'ok'},'PHOTO'))))) : [h('p',{class:'empty'},'No characters match these filters.')]));
-  }
-  function drawAccess() {
-    const me = rosterInfo.me;
-    access.replaceChildren(me.editor ? h('span',{class:'badge2 on'}, `${me.owner ? 'OWNER' : 'EDITOR'}: ${me.name}`) : h('span',{class:'badge2'},'VIEW ONLY'));
-    const boothIds = ROSTER.filter(c => !c.photo_path && /^data:/.test(photos[c.id] || '')).map(c => c.id);
-    tools.replaceChildren(...[
-      me.editor ? btn('+ ADD NEW CHARACTER','pink',() => editCharacter(null, draw)) : btn('UNLOCK EDITING','pink',() => unlockEditing(() => { drawAccess(); draw(); }),'eye'),
-      me.editor && btn('CHANGE HISTORY','',() => historyModal(null)),
-      me.owner && btn('EDITOR ACCESS','',editorAccess),
-      me.editor && boothIds.length > 0 && btn(`UPLOAD ${boothIds.length} PHOTO BOOTH PHOTOS`,'cyan',() => uploadBooth(boothIds, () => { drawAccess(); draw(); }),'cam'),
-      btn('MAIN MENU','ghost',() => { rosterHook = null; menu(); })].filter(Boolean));
-  }
-  rosterHook = () => { if (!grid.isConnected) { rosterHook = null; return; } setCast(ROSTER); buildFilters(); drawAccess(); draw(); if (edPanel) edPanel.notify(); };
-  screenEl.replaceChildren(h('div',{class:'roster'},
-    h('header',{class:'rhead'}, h('div',{}, h('h1',{},'CHARACTER EDITOR'), h('p',{class:'note2'},'ROSTER CHANGES WILL APPLY TO NEW MATCHES ONLY.')), access, tools),
-    filters, count, grid));
-  buildFilters(); drawAccess(); draw();
-}
-
-/* ---------- unlocking and sharing edit access ---------- */
-function unlockEditing(done) {
-  const code = h('input',{type:'text',placeholder:'XXXXX-XXXXX-XXXXX',autocomplete:'off',spellcheck:'false','aria-label':'Editor code',style:'text-transform:uppercase'});
-  const nm = h('input',{type:'text',maxlength:'12',value:netName || 'CRISTIAN',autocomplete:'off','aria-label':'Your name'});
-  const go = async () => {
-    try { const r = await rpc('gw_claim_editor',{p_code:code.value.trim(), p_name:nm.value}); if (r && r.error) throw new NetError(r.error); await rosterLoad(); closeModal(); sfx('achievement'); toast('You can now edit the roster.',{title:'EDITING UNLOCKED',gold:true,icon:'star'}); done && done(); }
-    catch (e) { toast(errText(e),{ms:5000}); code.focus(); }
-  };
-  code.addEventListener('keydown',e => { if (e.key === 'Enter') go(); });
-  modal({title:'UNLOCK EDITING',body:h('div',{},
-    h('p',{},'Enter the editor code. Whoever manages the Supabase project creates it by running this in the Supabase SQL Editor:'),
-    h('pre',{class:'sql'},'select gw_private.new_editor_code();'),
-    h('label',{class:'nl'},'EDITOR CODE',code), h('label',{class:'nl'},'YOUR NAME (SHOWN IN THE CHANGE HISTORY)',nm)),
-    actions:[{label:'CANCEL'},{label:'UNLOCK',cls:'pink',keep:true,fn:go}]});
-  code.focus();
-}
-async function editorAccess() {
-  let list = [];
-  try { list = await rpc('gw_list_editors',{}); } catch (e) { return toast(errText(e)); }
-  const room = store.get('room', null);
-  const rows = list.map(x => h('div',{class:'edrow'}, h('b',{},x.name), h('span',{},x.role === 'owner' ? 'OWNER' : 'EDITOR'), h('small',{},new Date(x.added_at).toLocaleDateString()),
-    x.role === 'editor' ? btn('REMOVE','red sm',async () => { try { await rpc('gw_revoke_editor',{p_ref:x.ref}); toast(`${x.name} can no longer edit.`); editorAccess(); } catch (e) { toast(errText(e)); } }) : h('span')));
-  modal({title:'EDITOR ACCESS',size:'mid',body:h('div',{},
-    h('p',{},'Editors can change the shared roster. Owners also manage who else can edit.'), h('div',{class:'edlist'}, rows),
-    h('p',{class:'note'}, room ? `Give edit access to the other player in your room ${room}.` : 'To give someone edit access, be in a room with them first (create or join one), then come back here.'),
-    room && h('div',{class:'row',style:'justify-content:flex-start'}, btn(`GIVE ACCESS TO MY OPPONENT IN ${room}`,'cyan',async () => {
-      try { const r = await rpc('gw_grant_editor',{p_code:room}); toast(`${r.name} can now edit the roster.`,{gold:true,icon:'star'}); editorAccess(); } catch (e) { toast(errText(e),{ms:5000}); } }))),
-    actions:[{label:'CLOSE',cls:'pink'}]});
-}
-async function historyModal(id) {
-  let list;
-  try { list = await rpc('gw_character_history',{p_id:id, p_limit:150}); } catch (e) { return toast(errText(e)); }
-  modal({title: id ? `CHANGES: ${(byId[id] || {name:id}).name.toUpperCase()}` : 'CHANGE HISTORY',size:'mid',body: list.length ? historyTable(list) : h('p',{},'No changes recorded yet.'),actions:[{label:'CLOSE',cls:'pink'}]});
-}
-const historyTable = list => h('table',{class:'hist'}, h('thead',{}, h('tr',{}, ['WHEN','CHARACTER','FIELD','BEFORE','AFTER','BY'].map(x => h('th',{},x)))),
-  h('tbody',{}, list.map(x => h('tr',{}, [new Date(x.at).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}), x.character_name, FIELD_LABEL[x.field] || x.field,
-    shortVal(x.old), shortVal(x.new), x.by || '?'].map(v => h('td',{},v))))));
-const shortVal = v => v == null || v === '' ? '—' : v.length > 40 ? v.slice(0,38) + '…' : v;
-
-/* ---------- photos: the Photo Booth's crop tool, saved to Supabase Storage ---------- */
-function cropper() {
-  const OUT = 512, cv = h('canvas',{width:OUT,height:OUT}), ctx = cv.getContext('2d'), box = h('div',{class:'crop big'}, cv);
-  const zoom = h('input',{type:'range',min:'100',max:'400',value:'100','aria-label':'Zoom'});
-  let ed = null, drag = null;
-  const fit = img => { const k = Math.max(OUT/img.width, OUT/img.height); return {img, z:1, x:(OUT-img.width*k)/2, y:(OUT-img.height*k)*.18}; };
-  function draw() {
-    if (!ed) return;
-    const s = Math.max(OUT/ed.img.width, OUT/ed.img.height)*ed.z, w = ed.img.width*s, hh = ed.img.height*s;
-    ed.x = Math.min(0, Math.max(OUT-w, ed.x)); ed.y = Math.min(0, Math.max(OUT-hh, ed.y));
-    zoom.style.setProperty('--v',(ed.z-1)/3*100+'%');
-    ctx.fillStyle = '#131a4a'; ctx.fillRect(0,0,OUT,OUT); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(ed.img, ed.x, ed.y, w, hh);
-  }
-  zoom.addEventListener('input',() => { if (!ed) return; const k = +zoom.value/100/ed.z; ed.x = OUT/2-(OUT/2-ed.x)*k; ed.y = OUT/2-(OUT/2-ed.y)*k; ed.z = +zoom.value/100; draw(); });
-  cv.addEventListener('pointerdown',e => { if (ed) { drag = {x:e.clientX, y:e.clientY, ox:ed.x, oy:ed.y}; cv.setPointerCapture(e.pointerId); } });
-  cv.addEventListener('pointermove',e => { if (drag && ed) { const k = OUT/cv.clientWidth; ed.x = drag.ox+(e.clientX-drag.x)*k; ed.y = drag.oy+(e.clientY-drag.y)*k; draw(); } });
-  cv.addEventListener('pointerup',() => { drag = null; });
-  cv.addEventListener('wheel',e => { if (!ed) return; e.preventDefault(); zoom.value = +zoom.value - Math.sign(e.deltaY)*8; zoom.dispatchEvent(new Event('input')); },{passive:false});
-  return {
-    box, zoom,
-    show(c) { ed = null; box.querySelector('.photo')?.remove(); ctx.clearRect(0,0,OUT,OUT); box.classList.remove('live'); box.append(photo(c)); zoom.disabled = true; },
-    load(img) { ed = fit(img); zoom.value = 100; zoom.disabled = false; box.querySelector('.photo')?.remove(); box.classList.add('live'); draw(); },
-    has: () => !!ed,
-    blob: () => new Promise(res => cv.toBlob(res, 'image/jpeg', .86))
-  };
-}
-const imgFrom = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-async function uploadPhoto(id, blob) {
-  const path = `${id}/${Date.now()}.jpg`;
-  const r = await NET.sb.storage.from('gw-photos').upload(path, await blob.arrayBuffer(), {contentType:'image/jpeg', upsert:false, cacheControl:'31536000'});
-  if (r.error) throw new NetError(/row-level|unauthori|403/i.test(r.error.message || '') ? 'NOT_EDITOR' : 'PHOTO_UPLOAD');
-  return path;
-}
-async function uploadBooth(ids, done) {
-  modal({title:'UPLOAD PHOTO BOOTH PHOTOS?',body:h('p',{},`${plural(ids.length,'photo')} saved in this browser's Photo Booth will be added to the shared roster, so both players see them in new matches.`),
-    actions:[{label:'CANCEL'},{label:'UPLOAD',cls:'pink',fn:async () => {
-      let ok = 0, fail = 0;
-      for (const id of ids) {
-        try {
-          const c = byId[id], cr = cropper(); cr.load(await imgFrom(photos[id])); const path = await uploadPhoto(id, await cr.blob());
-          const data = Object.fromEntries(EDIT_FIELDS.map(k => [k, c[k] ?? null])); data.photo_path = path;
-          await rpc('gw_save_character',{p_id:id, p_data:data, p_version:c.version}); ok++;
-          toast(`${ok} of ${ids.length} uploaded...`,{ms:1500});
-        } catch { fail++; }
-      }
-      await rosterRefresh(); sfx('achievement');
-      toast(fail ? `${ok} uploaded, ${fail} failed. Nothing else changed.` : `${ok} photos added to the roster.`,{title:'PHOTOS UPLOADED',gold:!fail,icon:'cam',ms:5000}); done && done();
-    }}]});
-}
-
-/* ---------- the edit panel ---------- */
-let edPanel = null;
-function editCharacter(id, redraw) {
-  const orig = id ? byId[id] : null, can = !!rosterInfo.me.editor, creating = !orig;
-  const blank = {name:'',full_name:'',profession:'',secondary:'',category:'',gender:'',nationality:'',country:'',region:'',language:'',born:null,died:null,approx_age:null,
-    age_note:'',known_for:'',description:'',stage_name:false,led_country:false,athlete:false,hair_color:'unknown',hair_length:'unknown',facial_hair:'unknown',traits:[]};
-  const start = orig ? Object.fromEntries(EDIT_FIELDS.map(k => [k, orig[k] ?? blank[k]])) : blank;
-  const els = {}, err = h('p',{class:'ferr',role:'alert'}), banner = h('p',{class:'fnote',hidden:true});
-  // form controls
-  const opt = (l) => l.map(([v,t]) => h('option',{value:v},t));
-  function ctl(k, type, extra = {}) {
-    let el;
-    if (type === 'select') el = h('select',{}, opt(extra.opts));
-    else if (type === 'area') el = h('textarea',{rows:'2',maxlength:String(extra.max || 160)});
-    else if (type === 'check') el = h('input',{type:'checkbox'});
-    else el = h('input',{type, maxlength: extra.max ? String(extra.max) : null, min:extra.min, max:extra.maxv, placeholder:extra.ph || ''});
-    if (type === 'check') el.checked = !!start[k]; else el.value = k === 'traits' ? (start.traits || []).join(', ') : start[k] ?? '';
-    el.disabled = !can; el.dataset.k = k; el.addEventListener('input', changed); el.addEventListener('change', changed);
-    els[k] = el;
-    return type === 'check' ? h('label',{class:'chk'}, el, h('span',{}, FIELD_LABEL[k])) : h('label',{class:'fld'+(extra.req ? ' req' : '')}, h('span',{}, FIELD_LABEL[k] + (extra.req ? ' *' : '')), el, extra.hint && h('small',{},extra.hint));
-  }
-  function read() {
-    const v = {};
-    for (const k of EDIT_FIELDS) {
-      const el = els[k]; if (!el) continue;
-      if (el.type === 'checkbox') v[k] = el.checked;
-      else if (k === 'traits') v[k] = el.value.split(',').map(s => s.trim()).filter(Boolean).slice(0,12);
-      else if (k === 'approx_age') v[k] = el.value === '' ? null : Math.round(+el.value);
-      else if (k === 'born' || k === 'died') v[k] = el.value || null;
-      else v[k] = el.value.trim();
-    }
-    return v;
-  }
-  function check(v) {
-    if (!v.name) return ['name','Enter a display name.'];
-    if (!v.profession) return ['profession','Enter a profession.'];
-    if (!v.category) return ['category','Choose a category.'];
-    if (!v.gender) return ['gender','Choose a gender.'];
-    const today = new Date().toISOString().slice(0,10);
-    if (v.born && v.born > today) return ['born','The date of birth is in the future.'];
-    if (v.died && v.died > today) return ['died','The date of death is in the future.'];
-    if (v.born && v.died && v.died < v.born) return ['died','The date of death is before the date of birth.'];
-    if (v.approx_age != null && (v.approx_age < 0 || v.approx_age > 130)) return ['approx_age','Approximate age must be between 0 and 130.'];
-    return null;
-  }
-  // photo
-  const crop = cropper(); let mode = 'keep';
-  const file = h('input',{type:'file',accept:'image/*',hidden:true,onchange:async () => { const f = file.files[0]; file.value = ''; if (f) takeFile(f); }});
-  async function takeFile(f) { try { const u = URL.createObjectURL(f); crop.load(await imgFrom(u)); mode = 'new'; changed(); sfx('reveal'); } catch { toast('That file could not be opened as an image.'); } }
-  const onPaste = e => { const f = [...e.clipboardData.items].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean)[0]; if (f && can) { e.preventDefault(); takeFile(f); } };
-  const preview = () => { const v = read(); return norm({...(orig || {id:'new'}), ...v, photo_path: mode === 'remove' ? null : orig && orig.photo_path}); };
-  const photoBtns = h('div',{class:'pbtns'});
-  function drawPhoto() {
-    if (mode !== 'new') crop.show(preview());
-    const local = orig && photos[orig.id];
-    photoBtns.replaceChildren(...(can ? [
-      btn(orig && (orig.photo_path || photos[orig.id]) || mode === 'new' ? 'REPLACE PHOTO' : 'UPLOAD PHOTO','cyan sm',() => file.click(),'cam'),
-      local && mode !== 'new' && btn('USE PHOTO BOOTH PHOTO','sm',async () => { try { crop.load(await imgFrom(local)); mode = 'new'; changed(); } catch { toast('Could not open that photo.'); } }),
-      orig && orig.photo_path && mode === 'keep' && btn('REMOVE PHOTO','red sm',() => { mode = 'remove'; changed(); }),
-      mode !== 'keep' && btn('CANCEL PHOTO CHANGE','ghost sm',() => { mode = 'keep'; changed(); })] : []).filter(Boolean));
-  }
-  // live preview of question answers
-  const yesBox = h('div',{class:'yes'}), qhint = h('small',{class:'qh'});
-  function drawYes() {
-    const c = preview(); const yes = allIdeas().filter(i => i[2](c) === true).map(i => i[0].replace('?',''));
-    yesBox.replaceChildren(...(yes.length ? yes.map(y => h('span',{},y)) : [h('span',{class:'none'},'Nothing yet')]));
-  }
-  let startJson, lastPk = null, autoRegion = REGION_OF[normCountry(start.country)] || '';
-  const dirty = () => mode !== 'keep' || JSON.stringify(read()) !== startJson;
-  function changed(e) {
-    if (e && e.target === els.country && els.region) {   // follow the country unless the region was chosen by hand
-      const r = REGION_OF[normCountry(els.country.value)];
-      if (r && (!els.region.value || els.region.value === autoRegion)) els.region.value = autoRegion = r;
-    }
-    for (const el of Object.values(els)) el.closest('label').classList.remove('bad');
-    err.textContent = ''; const pk = `${mode}|${els.name ? els.name.value : ''}`; if (pk !== lastPk) { lastPk = pk; drawPhoto(); } drawYes();
-    title.textContent = (read().name || (creating ? 'NEW CHARACTER' : '')).toUpperCase();
-  }
-  const title = h('h2',{});
-  const age2 = h('div',{class:'fgrid'}, ctl('born','date',{hint:'Age is worked out from this.'}), ctl('died','date',{hint:'Only for historical figures.'}),
-    ctl('approx_age','number',{min:'0',maxv:'130',hint:'Only if the date of birth is unknown.'}), ctl('age_note','text',{max:20,ph:'e.g. 20s'}));
-  const form = h('div',{class:'form'},
-    h('h3',{},'BASIC INFORMATION'),
-    h('div',{class:'fgrid'}, ctl('name','text',{max:40,req:true}), ctl('full_name','text',{max:80}),
-      ctl('profession','text',{max:30,req:true,ph:'e.g. Singer'}), ctl('category','select',{req:true,opts:[['','Choose...'], ...CATEGORIES.map(x => [x,x])]}),
-      ctl('gender','select',{req:true,opts:[['','Choose...'],['m','Man'],['f','Woman'],['x','Other']]}), ctl('nationality','text',{max:40,ph:'e.g. Portuguese'}),
-      ctl('country','text',{max:40,ph:'e.g. Portugal'}), ctl('region','select',{opts:[['','Unknown'], ...REGIONS.map(x => [x,x])]})),
-    age2,
-    h('div',{class:'fgrid one'}, ctl('description','area',{max:160})),
-    h('h3',{},'ADDITIONAL ATTRIBUTES'),
-    h('div',{class:'fgrid'}, ctl('secondary','text',{max:40,ph:'e.g. Songwriter'}), ctl('language','text',{max:60,ph:'e.g. Spanish, English'}),
-      ctl('known_for','text',{max:120,ph:'e.g. Football, Real Madrid, Portugal'}), ctl('traits','text',{max:400,ph:'Comma separated',hint:'Up to 12, each up to 30 letters.'}),
-      ctl('hair_color','select',{opts:[['unknown','Unknown'],['dark','Dark'],['blonde','Blonde'],['red','Red'],['grey','Grey'],['other','Other']]}),
-      ctl('hair_length','select',{opts:[['unknown','Unknown'],['short','Short'],['long','Long']]}),
-      ctl('facial_hair','select',{opts:[['unknown','Unknown'],['yes','Yes'],['no','No']]})),
-    h('div',{class:'checks'}, ctl('stage_name','check'), ctl('led_country','check'), ctl('athlete','check')));
-  startJson = JSON.stringify(read());
-  const histBox = h('div',{class:'hbox',hidden:true});
-  const side = h('div',{class:'eside'}, crop.box, h('label',{class:'zl'},'Zoom (drag the photo to move it)', crop.zoom), photoBtns, file,
-    can && h('small',{class:'qh'},'You can also paste a copied image with Ctrl+V.'),
-    h('h3',{},'ANSWERS YES TO'), yesBox, h('small',{class:'qh'},'Suggested questions use these fields. Unknown values never count as yes or no.'));
-  // footer
-  const saveB = btn(creating ? 'ADD CHARACTER' : 'SAVE CHANGES','pink',save), cancelB = btn(can ? 'CANCEL' : 'CLOSE','ghost',tryClose);
-  const left = h('div',{class:'fl'}, ...(can && orig ? [
-    orig.has_default && btn('RESET TO DEFAULT','sm',() => ask('RESET TO DEFAULT?',`All of ${orig.name}'s fields and photo go back to the original version. This is recorded in the change history.`,'RESET',resetIt)),
-    orig.active ? btn('REMOVE FROM ROSTER','red sm',() => ask('ARE YOU SURE YOU WANT TO REMOVE THIS CHARACTER?',`${orig.name} will not appear in new matches. Matches in progress and match history keep them. You can bring them back at any time.${dirty() ? ' Your unsaved edits will be lost.' : ''}`,'REMOVE',() => setActive(false)))
-      : btn('BRING BACK TO ROSTER','green sm',() => setActive(true)),
-    btn('HISTORY','sm',async () => { if (!histBox.hidden) { histBox.hidden = true; return; } try { const l = await rpc('gw_character_history',{p_id:orig.id, p_limit:30}); histBox.replaceChildren(l.length ? historyTable(l) : h('p',{},'No changes yet.')); histBox.hidden = false; } catch (e) { toast(errText(e)); } })] : []).filter(Boolean));
-  const box = modal({title:'',size:'wide',cls:'editor',locked:true,onclose:() => { document.removeEventListener('paste',onPaste); edPanel = null; },
-    body:h('div',{}, title, !can && h('p',{class:'fnote'},'VIEW ONLY. Unlock editing with the editor code to change characters.'),
-      orig && !orig.active && h('p',{class:'fnote'},'This character is inactive: it is not used in new matches.'), banner,
-      h('div',{class:'egrid'}, side, form), histBox,
-      h('div',{class:'foot efoot'}, left, err, h('div',{class:'fr'}, cancelB, can && saveB)))});
-  box.addEventListener('keydown',e => { if (e.key === 'Escape') { e.stopPropagation(); tryClose(); } });
-  document.addEventListener('paste',onPaste);
-  changed(); (els.name || cancelB).focus();
-
-  // inline confirm, so the panel (and its unsaved edits) stays open underneath
-  function ask(t, text, yes, fn) {
-    const o = h('div',{class:'ask2',role:'alertdialog'}, h('div',{class:'panel'}, h('h2',{},t), h('p',{},text),
-      h('div',{class:'row'}, btn('GO BACK','ghost',() => o.remove()), btn(yes,'red',() => { o.remove(); fn(); }))));
-    box.append(o); o.querySelector('.btn').focus();
-  }
-  function tryClose() { if (can && dirty()) ask('DISCARD YOUR CHANGES?','Your edits to this character have not been saved.','DISCARD',() => closeModal()); else closeModal(); }
-  function busy(on) { box.querySelectorAll('.efoot .btn, .pbtns .btn').forEach(b => b.disabled = on); saveB.textContent = on ? 'SAVING...' : creating ? 'ADD CHARACTER' : 'SAVE CHANGES'; }
-  function fail(e) {
-    busy(false); sfx('wrong');
-    err.textContent = e.code === 'CHANGED_ELSEWHERE' ? 'Someone else saved this character after you opened it. Your edits are still here: note anything you need, then close and reopen it.' : editErr(e);
-    if (e.code === 'BAD_FIELD' && els[e.detail]) { els[e.detail].closest('label').classList.add('bad'); els[e.detail].focus(); }
-  }
-  async function done(saved, msg) {
-    const n = norm(saved), i = ROSTER.findIndex(c => c.id === n.id);
-    if (i >= 0) ROSTER[i] = n; else ROSTER.push(n);
-    setCast(ROSTER); closeModal(); sfx('achievement'); toast('Changes apply to new matches.',{title:msg,gold:true,icon:'star',ms:3500});
-    redraw && redraw();
-    const el = document.querySelector(`.rcard[data-id="${n.id}"]`); if (el) { el.classList.add('saved'); el.scrollIntoView({block:'nearest'}); }
-  }
-  async function save() {
-    const v = read(), bad = check(v);
-    if (bad) { els[bad[0]].closest('label').classList.add('bad'); els[bad[0]].focus(); err.textContent = bad[1]; sfx('wrong'); return; }
-    busy(true);
-    const cid = orig ? orig.id : uniqueSlug(v.name), data = {...v, photo_path: orig ? orig.photo_path ?? null : null};
-    try {
-      if (mode === 'new') data.photo_path = await uploadPhoto(cid, await crop.blob());   // a failed upload stops here: nothing saved
-      if (mode === 'remove') data.photo_path = null;
-      const saved = await rpc('gw_save_character',{p_id:cid, p_data:data, p_version: orig ? orig.version : null});
-      done(saved, creating ? 'CHARACTER ADDED SUCCESSFULLY!' : 'CHARACTER UPDATED SUCCESSFULLY!');
-    } catch (e) { fail(e); }
-  }
-  async function setActive(on) {
-    busy(true);
-    try { done(await rpc('gw_set_character_active',{p_id:orig.id, p_active:on, p_version:orig.version}), on ? 'CHARACTER BACK IN THE ROSTER!' : 'CHARACTER REMOVED FROM THE ROSTER'); }
-    catch (e) { fail(e); }
-  }
-  async function resetIt() {
-    busy(true);
-    try { done(await rpc('gw_reset_character',{p_id:orig.id, p_version:orig.version}), 'CHARACTER RESET TO DEFAULT!'); } catch (e) { fail(e); }
-  }
-  edPanel = {notify() {
-    if (!orig) return; const now = ROSTER.find(c => c.id === orig.id);
-    if (now && now.version !== orig.version) { banner.hidden = false; banner.textContent = `${now.updated_by_name || 'Someone'} just changed this character. Close and reopen it to see their version.`; }
-  }};
-}
-
 /* ================= PARTICLES + CONFETTI ================= */
 (() => {
   const c = $('#bg'), x = c.getContext('2d'), col = ['#3d7bff','#9d5cff','#ff3d9a','#4be8ff']; let w, hh, ps;
@@ -1887,5 +1497,5 @@ function boot() {
   }, reduced ? 10 : 260);
   box.addEventListener('click',go); addEventListener('keydown',key);
 }
-applySettings(); loadPhotos(); boot(); rosterBoot();
+applySettings(); loadPhotos(); boot();
 })();
