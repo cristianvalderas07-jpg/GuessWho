@@ -28,7 +28,8 @@ The arcade Guess Who? for two players on two computers, anywhere. One player cre
 ### 1. Supabase: database and security
 
 1. Create a free account at **supabase.com** and click **New project**. Pick a region near you and save the database password somewhere safe (the game does not need it).
-2. Open **SQL Editor**, click **New query**, paste the whole of `supabase/migrations/20261227000000_guess_who_online.sql` and click **Run**. It should say *Success*. Running it again later is safe.
+2. Open **SQL Editor**, click **New query**, paste the whole of `supabase/migrations/20261227000000_guess_who_online.sql` and click **Run**. It should say *Success*.
+   Then do the same with `supabase/migrations/20261228000000_character_editor.sql`. Always run them in this order; if you ever re-run the first one, run the second one again after it.
 3. **Authentication > Sign In / Providers**: turn on **Allow anonymous sign-ins** and save. (Players join as guests: no email or password.)
 4. **Realtime > Settings**: turn **off** "Allow public access", so only private, authorised channels work. Save.
 5. **Project Settings > API Keys** (or **API**): copy two things:
@@ -37,14 +38,21 @@ The arcade Guess Who? for two players on two computers, anywhere. One player cre
 
    Do **not** copy the secret / service_role key. Nothing in this game needs it.
 
-### 2. Add your photos (before uploading)
+6. **Create your editor code**: in the SQL Editor run
 
-Photos you added in the offline game's Photo Booth are stored in that browser only. To bring them online:
+   ```sql
+   select gw_private.new_editor_code();
+   ```
 
-1. Open the offline game, go to **PHOTO BOOTH** and press **SAVE PHOTO PACK**.
-2. Put the downloaded `photo-pack.js` into this folder's `assets/images/`, replacing the one there. (Or replace the `.jpg` files there, keeping their names.)
+   It shows a code like `K7Q3P-XNK8M-2RW9D`. Type it in the game's **CHARACTER EDITOR > UNLOCK EDITING**. Running it again makes a new code and the old one stops working (people who already unlocked keep their access).
 
-Everyone who opens your site sees these photos, so only use pictures you're happy to put on a public page.
+### 2. Photos
+
+The easiest way is the **CHARACTER EDITOR** once the site is online: open a character, **UPLOAD PHOTO**, adjust, **SAVE CHANGES**. Photos are stored in Supabase Storage and both players see them.
+
+Photos already in a browser's Photo Booth can be sent up in one go with **UPLOAD PHOTO BOOTH PHOTOS** in the editor. (Photo Booth photos from the offline game live in that game's browser storage: export them there with **SAVE PHOTO PACK**, then import the file in the online Photo Booth.)
+
+Anyone with the link to a photo can view it, so only use pictures you're happy to put on a public page.
 
 ### 3. GitHub: hold the files
 
@@ -87,12 +95,28 @@ If you change the environment variables later, redeploy (Deployments > ... > Red
 
 ---
 
+## Character editor
+
+Main menu > **CHARACTER EDITOR**. Everyone can look; only editors can change anything.
+
+- **Who can edit:** whoever types the editor code becomes an **owner**. An owner can give edit access to the other player of a room they share (**EDITOR ACCESS**), and take it away again. The server checks this on every change.
+- **Edit:** click a character. Every field can change except the internal ID, so renaming never breaks matches or history. Age is worked out from the date of birth; historical figures also get a date of death.
+- **Questions follow the data:** the suggested questions and the info panel use these fields. Change a country from USA to UK and "Is your character American?" changes with it. Unknown values (for example hair colour "Unknown") never count as yes or no. New professions and countries get their own question ideas.
+- **Add / remove:** **+ ADD NEW CHARACTER**. **REMOVE FROM ROSTER** only deactivates (bring them back any time); at least 2 must stay active.
+- **RESET TO DEFAULT** puts one of the original 30 back to how it started. **CHANGE HISTORY** lists every change: who, what, when.
+- **Running matches are never affected.** Each match keeps a copy of the roster from when it started. Changes apply to the next match.
+- If two editors change the same character at once, the second save is refused (and their edits stay on screen) instead of silently overwriting.
+
+`assets/roster-default.js` is only the starting data used to fill the database once, and the fallback without a server. After setup, the database is the source of truth.
+
 ## Limitations
 
 - **Guest identity is tied to the browser.** If a player clears site data or switches browser or device, they can't get back into that room. Create a new room.
 - **Answers are on trust.** The server can't know whether "Is your character a woman?" deserved YES.
 - **Invitations expire after 24 hours** if nobody has joined.
 - **Free Supabase projects can be paused** after a period of no use. Reopen it from the Supabase dashboard.
+- **Old photos stay in Storage.** Replacing a photo uploads a new file (so old matches keep theirs); old files are not deleted. They are small.
+- The board shows 6 columns; with many more than 30 active characters the cards get smaller or the board scrolls.
 - Supabase recommends CAPTCHA for anonymous sign-ins on public sites. For a private two-person game it is optional. Each guest can create at most 20 rooms an hour.
 
 ---
@@ -108,7 +132,8 @@ api/config.js           Vercel function: gives the browser the URL + publishable
 vercel.json             /room/CODE links, security headers (CSP etc.)
 .env.example            the two environment variables
 .vercelignore           keeps supabase/ and docs out of the public site
-supabase/migrations/    the database: tables, RLS, Realtime policies, game functions
+supabase/migrations/    the database: 1) rooms and matches, 2) character editor (run both, in order)
+assets/roster-default.js  starting roster: seeds the database once
 assets/vendor/          supabase-js 2.121.0 (MIT), served locally
 assets/images, music, sounds, fonts   unchanged from the offline game
 ```
